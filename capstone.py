@@ -9,210 +9,225 @@ Original file is located at
 
 # Commented out IPython magic to ensure Python compatibility.
 # %%writefile capstone.py
+# from __future__ import annotations
 # 
-# import streamlit as st
 # import pandas as pd
 # import plotly.express as px
+# import streamlit as st
 # 
-# # Johns Hopkins CSSE historical COVID-19 data
-# BASE = "https://cdn.jsdelivr.net/gh/CSSEGISandData/COVID-19@master/csse_covid_19_data/csse_covid_19_time_series/"
+# # JH COVID-19 historical data
+# BASE_URL = (https://github.com/CSSEGISandData/COVID-19/tree/master/csse_covid_19_data/csse_covid_19_time_series)
 # 
 # FILES = {
 #     "Confirmed cases": "time_series_covid19_confirmed_global.csv",
 #     "Deaths": "time_series_covid19_deaths_global.csv",
-#     "Recovered": "time_series_covid19_recovered_global.csv"
-# }
+#     "Recovered": "time_series_covid19_recovered_global.csv",}
 # 
-# st.set_page_config(
-#     page_title="COVID-19 Country Explorer",
-#     layout="wide"
-# )
+# st.set_page_config(page_title="COVID-19 Country Explorer",layout="wide",)
 # 
 # st.title("COVID-19 Country Explorer")
 # st.write(
 #     "Explore historical COVID-19 cases, deaths, and recoveries "
-#     "across countries using the Johns Hopkins CSSE dataset."
-# )
+#     "across countries.")
 # 
-# # Load and process one dataset
+# @st.cache_data
 # def load_data(metric):
-#     url = BASE + FILES[metric]
-# 
-#     # Download CSV file
+#     url = BASE_URL + FILES[metric]
 #     df = pd.read_csv(url)
 # 
-#     # Keep country and date columns
-#     date_columns = df.columns[4:]
+#     date_columns = []
+#     for column in df.columns:
+#         parsed = pd.to_datetime(column, format="%m/%d/%y", errors="coerce")
+#         if pd.notna(parsed):
+#             date_columns.append(column)
 # 
-#     # Convert wide data into long format
-#     data = df.melt(
-#         id_vars=["Country/Region"],
-#         value_vars=date_columns,
-#         var_name="Date",
-#         value_name="Count"
-#     )
+#     df["Lat"] = pd.to_numeric(df["Lat"], errors="coerce")
+#     df["Long"] = pd.to_numeric(df["Long"], errors="coerce")
 # 
-#     # Clean the data
-#     data["Date"] = pd.to_datetime(
-#         data["Date"], format="%m/%d/%y", errors="coerce"
-#     )
-#     data["Count"] = pd.to_numeric(
-#         data["Count"], errors="coerce"
-#     ).fillna(0)
+#     df = df.melt(id_vars=["Country/Region", "Lat", "Long"],value_vars=date_columns,var_name="Date",value_name="Cumulative",)
 # 
-#     data = data.dropna(subset=["Date"])
+#     df["Date"] = pd.to_datetime( df["Date"], format="%m/%d/%y", errors="coerce")
+#     df["Cumulative"] = pd.to_numeric(df["Cumulative"], errors="coerce").fillna(0)
+# 
+#     df = df.dropna(subset=["Date", "Country/Region"])
 # 
 #     # Combine province/state records into country totals
-#     data = (
-#         data.groupby(["Country/Region", "Date"], as_index=False)["Count"]
-#         .sum()
-#     )
+#     df = (
+#         df.groupby(["Country/Region", "Date"], as_index=False)
+#         .agg(Cumulative=("Cumulative", "sum"),
+#             Lat=("Lat", "mean"),
+#             Long=("Long", "mean"),).sort_values(["Country/Region", "Date"]))
 # 
-#     data = data.sort_values(["Country/Region", "Date"])
+#     # Calculate daily new counts
+#     df["Daily"] = (df.groupby("Country/Region")["Cumulative"].diff().fillna(df["Cumulative"]))
 # 
-#     # Calculate daily counts from cumulative counts
-#     data["Daily"] = (
-#         data.groupby("Country/Region")["Count"].diff()
-#     )
-# 
-#     data["Daily"] = data["Daily"].fillna(data["Count"])
-# 
-#     return data
+#     return df
 # 
 # 
 # # Sidebar controls
 # st.sidebar.header("Dashboard Controls")
 # 
-# metric = st.sidebar.selectbox(
-#     "Select measurement",
-#     list(FILES.keys())
-# )
+# metric = st.sidebar.selectbox("Select measurement",list(FILES.keys()))
 # 
-# count_type = st.sidebar.radio(
-#     "Select count type",
-#     ["Daily new counts", "Cumulative total"]
-# )
+# count_type = st.sidebar.radio("Select count type",["Daily new counts", "Cumulative total"])
 # 
-# # Download the selected dataset
 # try:
 #     with st.spinner("Loading COVID-19 data..."):
 #         data = load_data(metric)
-# 
 # except Exception as error:
-#     st.error("Unable to load the COVID-19 dataset.")
-#     st.write("Error details:", str(error))
+#     st.error("Could not load the data. Check your internet connection.")
+#     st.exception(error)
 #     st.stop()
 # 
-# # Country selection
-# countries = sorted(data["Country/Region"].dropna().unique())
+# countries = sorted(data["Country/Region"].unique())
 # 
-# defaults = [
-#     country for country in
-#     ["US", "India", "United Kingdom"]
-#     if country in countries
-# ]
+# default_countries = [country for country in ["US", "India", "United Kingdom"]if country in countries]
 # 
-# selected = st.sidebar.multiselect(
-#     "Select countries",
-#     countries,
-#     default=defaults[:2] if defaults else countries[:1]
-# )
+# if not default_countries:
+#     default_countries = countries[:1]
 # 
-# if not selected:
+# selected_countries = st.sidebar.multiselect("Select countries",countries,default=default_countries)
+# 
+# if not selected_countries:
 #     st.warning("Please select at least one country.")
 #     st.stop()
 # 
-# # Choose daily or cumulative values
+# # Date range filter
+# min_date = data["Date"].min().date()
+# max_date = data["Date"].max().date()
+# 
+# selected_dates = st.sidebar.date_input( "Select date range",value=(min_date, max_date),min_value=min_date,max_value=max_date)
+# 
+# if not isinstance(selected_dates, (tuple, list)) or len(selected_dates) != 2:
+#     st.info("Please select both a start date and an end date.")
+#     st.stop()
+# 
+# start_date, end_date = selected_dates
+# 
+# if start_date > end_date:
+#     st.error("Start date must be before end date.")
+#     st.stop()
+# 
+# # Select daily or cumulative values
 # if count_type == "Daily new counts":
 #     value_column = "Daily"
+#     display_label = "Daily new counts"
 # else:
-#     value_column = "Count"
+#     value_column = "Cumulative"
+#     display_label = "Cumulative total"
 # 
-# # Filter selected countries
-# chart_data = data[
-#     data["Country/Region"].isin(selected)
-# ].copy()
+# # Filter data
+# filtered = data[
+#     (data["Country/Region"].isin(selected_countries))
+#     & (data["Date"] >= pd.Timestamp(start_date))
+#     & (data["Date"] <= pd.Timestamp(end_date))].copy()
 # 
-# chart_data = chart_data.rename(
-#     columns={value_column: "Value"}
-# )
+# if filtered.empty:
+#     st.warning("No data available for this selection.")
+#     st.stop()
 # 
-# # Latest available date
-# latest_date = chart_data["Date"].max()
+# filtered["Value"] = filtered[value_column]
 # 
-# st.caption(
-#     "Latest available date: " + latest_date.strftime("%B %d, %Y")
-# )
+# st.subheader("Selected Date Range")
+# st.write(f"{start_date.strftime('%B %d, %Y')} to "f"{end_date.strftime('%B %d, %Y')}")
 # 
-# # Summary metrics
+# # Country summary
 # st.subheader("Country Summary")
 # 
-# columns = st.columns(len(selected))
+# columns = st.columns(min(len(selected_countries), 4))
 # 
-# for column, country in zip(columns, selected):
-#     country_data = chart_data[
-#         chart_data["Country/Region"] == country
-#     ]
+# for i, country in enumerate(selected_countries):
+#     country_data = filtered[filtered["Country/Region"] == country].sort_values("Date")
 # 
-#     latest_value = country_data.loc[
-#         country_data["Date"] == latest_date, "Value"
-#     ]
+#     if country_data.empty:
+#         latest_value = 0
+#         latest_date = "No data"
+#     else:
+#         latest_value = int(round(country_data.iloc[-1]["Value"]))
+#         latest_date = country_data.iloc[-1]["Date"].strftime("%b %d, %Y")
 # 
-#     value = int(latest_value.iloc[-1]) if not latest_value.empty else 0
+#     with columns[i % len(columns)]:
+#         st.metric(country, f"{latest_value:,}")
+#         st.caption(f"{display_label} on {latest_date}")
 # 
-#     column.metric(country, f"{value:,}")
-# 
-# # Interactive chart
+# # Interactive line graph
 # st.subheader("COVID-19 Trend")
 # 
 # fig = px.line(
-#     chart_data,
+#     filtered.sort_values("Date"),
 #     x="Date",
 #     y="Value",
 #     color="Country/Region",
-#     markers=False,
-#     title=f"{metric}: {count_type}"
-# )
+#     title=f"{metric}: {display_label}",
+#     labels={"Date": "Date","Value": display_label, "Country/Region": "Country",},)
 # 
-# fig.update_layout(
-#     xaxis_title="Date",
-#     yaxis_title="Number of people",
-#     hovermode="x unified",
-#     legend_title="Country"
-# )
+# fig.update_layout(hovermode="x unified",legend_title="Country")
 # 
 # fig.update_yaxes(rangemode="tozero")
 # 
 # st.plotly_chart(fig, use_container_width=True)
 # 
+# # World map showing selected countries
+# st.subheader("World Map - Selected Countries")
+# 
+# # Get the latest available value for each selected country
+# map_data = (filtered.sort_values("Date").groupby("Country/Region", as_index=False).tail(1).copy())
+# 
+# # Fix country names that Plotly recognizes differently
+# country_names = {
+#     "US": "United States",
+#     "Korea, South": "South Korea",
+#     "Korea, North": "North Korea",
+#     "Congo (Kinshasa)": "Democratic Republic of the Congo",
+#     "Congo (Brazzaville)": "Republic of the Congo",
+#     "Taiwan*": "Taiwan",
+#     "Russian Federation": "Russia"}
+# 
+# map_data["Map Country"] = (map_data["Country/Region"].replace(country_names))
+# 
+# # Create interactive world map
+# fig_map = px.choropleth(
+#     map_data,
+#     locations="Map Country",
+#     locationmode="country names",
+#     color="Value",
+#     hover_name="Country/Region",
+#     color_continuous_scale="Viridis",
+#     title=f"Selected Countries: {display_label}")
+# 
+# fig_map.update_geos(
+#     showcoastlines=True,
+#     showland=True,
+#     showcountries=True,
+#     showframe=False,
+#     projection_type="natural earth")
+# 
+# fig_map.update_layout(
+#     height=550,
+#     margin=dict(l=0, r=0, t=50, b=0),
+#     coloraxis_colorbar_title=display_label)
+# 
+# st.plotly_chart(fig_map,use_container_width=True)
+# 
 # # Data table
-# st.subheader("Data Table")
+# st.subheader("COVID-19 Data Table")
 # 
-# table = chart_data[
-#     ["Date", "Country/Region", "Value"]
-# ].sort_values(
-#     ["Date", "Country/Region"],
-#     ascending=[False, True]
-# ).reset_index(drop=True)
-# table.index = table.index + 1
+# table = filtered[["Date", "Country/Region", "Value"]].rename(columns={
+#         "Country/Region": "Country",
+#         "Value": display_label,})
 # 
-# st.dataframe(
-#     table.head(50),
-#     use_container_width=True
-# )
+# table = table.sort_values(["Date", "Country"]).reset_index(drop=True)
 # 
-# # Download button
-# csv_data = table.to_csv(index=False).encode("utf-8")
+# table["Date"] = table["Date"].dt.strftime("%Y-%m-%d")
 # 
-# st.download_button(
-#     label="Download data as CSV",
-#     data=csv_data,
-#     file_name="covid19_country_data.csv",
-#     mime="text/csv"
-# )
+# st.dataframe(table,use_container_width=True,hide_index=True)
 # 
-# # Data information
+# # CSV
+# csv = table.to_csv(index=False).encode("utf-8")
+# 
+# st.download_button(label="Download data as CSV",data=csv,file_name="covid19_country_data.csv",mime="text/csv",)
+# 
 # st.info(
-#     "Data source: Johns Hopkins University CSSE COVID-19 repository. "
-#     "Historical reporting ended on March 10, 2023, this is not "
-#     "a live COVID-19 monitoring tool."
+#     "Data source: Johns Hopkins University CSSE COVID-19 archive. "
+#     "Reporting in this archive ended March 9, 2023. "
+#     "This is not a live COVID-19 tracker.")
